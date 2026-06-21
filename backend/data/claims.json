@@ -1,0 +1,47 @@
+[
+  {
+    "id": "CLM-20260621-0001",
+    "shipmentNo": "SHIP-DEMO-001",
+    "storeName": "Demo Store",
+    "contactName": "Demo Contact",
+    "eventType": "temperature",
+    "temperatureCelsius": 9.8,
+    "requestedAmount": 860,
+    "description": "Frozen goods arrived above agreed temperature for 42 minutes.",
+    "status": "pending",
+    "approvedAmount": 0,
+    "handlerNote": "",
+    "createdAt": "2026-06-21T16:55:43+08:00",
+    "updatedAt": "2026-06-21T16:55:43+08:00"
+  },
+  {
+    "id": "CLM-20260621-0002",
+    "shipmentNo": "SHIP-AUTO-0621-002",
+    "storeName": "Auto Store",
+    "contactName": "Ops Tester",
+    "eventType": "temperature",
+    "temperatureCelsius": 10.2,
+    "requestedAmount": 1280.5,
+    "description": "Auto test cold chain temperature exception.",
+    "status": "approved",
+    "approvedAmount": 1180.5,
+    "handlerNote": "Auto verification approved.",
+    "createdAt": "2026-06-21T20:51:23+08:00",
+    "updatedAt": "2026-06-21T20:51:23+08:00"
+  },
+  {
+    "id": "CLM-20260621-0003",
+    "shipmentNo": "SHIP-AUTO-0621-003",
+    "storeName": "Auto Store",
+    "contactName": "Ops Tester",
+    "eventType": "delay",
+    "temperatureCelsius": 4.2,
+    "requestedAmount": 680,
+    "description": "Auto test delivery delay compensation.",
+    "status": "approved",
+    "approvedAmount": 620,
+    "handlerNote": "Auto verification after rename approved.",
+    "createdAt": "2026-06-21T20:55:05+08:00",
+    "updatedAt": "2026-06-21T20:55:05+08:00"
+  }
+]

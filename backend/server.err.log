@@ -1,0 +1,5 @@
+2026/06/21 20:54:47 coldchain claim service listening on http://127.0.0.1:18176
+2026/06/21 20:55:05 GET /
+2026/06/21 20:55:05 POST /api/claims
+2026/06/21 20:55:05 PATCH /api/claims/CLM-20260621-0003
+2026/06/21 20:55:05 GET /api/claims

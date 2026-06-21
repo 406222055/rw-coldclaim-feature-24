@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>冷链配送异常赔付</title>
+    <link rel="stylesheet" href="./styles.css">
+  </head>
+  <body>
+    <main class="app-shell">
+      <section class="workspace">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">Cold Chain Claim</p>
+            <h1>冷链配送异常赔付</h1>
+          </div>
+          <div class="summary" aria-label="赔付概览">
+            <div>
+              <span id="totalCount">0</span>
+              <small>总申请</small>
+            </div>
+            <div>
+              <span id="pendingCount">0</span>
+              <small>待处理</small>
+            </div>
+            <div>
+              <span id="approvedAmount">0</span>
+              <small>已赔付</small>
+            </div>
+          </div>
+        </header>
+
+        <div class="content-grid">
+          <section class="panel form-panel" aria-labelledby="createTitle">
+            <div class="panel-head">
+              <h2 id="createTitle">登记异常赔付</h2>
+              <span class="badge">新申请</span>
+            </div>
+            <form id="claimForm" class="claim-form">
+              <label>
+                <span>运单号</span>
+                <input name="shipmentNo" maxlength="40" placeholder="SHIP-20260621-001" required>
+              </label>
+              <label>
+                <span>门店</span>
+                <input name="storeName" maxlength="80" placeholder="North Store" required>
+              </label>
+              <label>
+                <span>联系人</span>
+                <input name="contactName" maxlength="40" placeholder="Ops Contact" required>
+              </label>
+              <label>
+                <span>异常类型</span>
+                <select name="eventType" required>
+                  <option value="temperature">温度超标</option>
+                  <option value="delay">配送延误</option>
+                  <option value="package_damage">包装破损</option>
+                  <option value="shortage">缺货少件</option>
+                </select>
+              </label>
+              <label>
+                <span>到货温度</span>
+                <input name="temperatureCelsius" type="number" min="-40" max="40" step="0.1" value="8.5" required>
+              </label>
+              <label>
+                <span>申诉金额</span>
+                <input name="requestedAmount" type="number" min="1" max="100000" step="0.01" placeholder="860" required>
+              </label>
+              <label class="full">
+                <span>异常说明</span>
+                <textarea name="description" rows="4" minlength="8" maxlength="500" placeholder="Describe the temperature breach, delay, damaged packaging, or shortage." required></textarea>
+              </label>
+              <button class="primary-action" type="submit">提交赔付申请</button>
+              <p id="formMessage" class="message" role="status"></p>
+            </form>
+          </section>
+
+          <section class="panel list-panel" aria-labelledby="listTitle">
+            <div class="panel-head list-head">
+              <div>
+                <h2 id="listTitle">赔付处理台</h2>
+                <p>按状态筛选后处理申请，刷新页面仍保留记录。</p>
+              </div>
+              <div class="filters">
+                <select id="statusFilter" aria-label="状态筛选">
+                  <option value="">全部状态</option>
+                  <option value="pending">待处理</option>
+                  <option value="approved">已通过</option>
+                  <option value="rejected">已驳回</option>
+                  <option value="more_info">补充资料</option>
+                </select>
+                <select id="eventFilter" aria-label="异常类型筛选">
+                  <option value="">全部类型</option>
+                  <option value="temperature">温度超标</option>
+                  <option value="delay">配送延误</option>
+                  <option value="package_damage">包装破损</option>
+                  <option value="shortage">缺货少件</option>
+                </select>
+              </div>
+            </div>
+            <div id="claimList" class="claim-list" aria-live="polite"></div>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <template id="claimTemplate">
+      <article class="claim-item">
+        <div class="claim-main">
+          <div>
+            <div class="claim-title-row">
+              <h3></h3>
+              <span class="status-pill"></span>
+            </div>
+            <p class="meta"></p>
+          </div>
+          <div class="amount-block">
+            <strong></strong>
+            <small>申诉金额</small>
+          </div>
+        </div>
+        <p class="description"></p>
+        <div class="details"></div>
+        <form class="resolve-form">
+          <select name="status" aria-label="处理结果">
+            <option value="approved">通过赔付</option>
+            <option value="rejected">驳回申请</option>
+            <option value="more_info">补充资料</option>
+          </select>
+          <input name="approvedAmount" type="number" min="0" max="100000" step="0.01" placeholder="赔付金额">
+          <input name="handlerNote" maxlength="300" placeholder="处理说明" required>
+          <button type="submit">保存处理</button>
+        </form>
+      </article>
+    </template>
+
+    <script src="./app.js"></script>
+  </body>
+</html>
