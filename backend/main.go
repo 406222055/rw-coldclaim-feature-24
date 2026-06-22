@@ -701,13 +701,13 @@ func (s *claimStore) saveAllLocked() error {
 		return err
 	}
 
-	if err := os.Rename(claimsTmp, s.path); err != nil {
+	if err := os.Rename(logsTmp, s.logPath); err != nil {
 		os.Remove(claimsTmp)
 		os.Remove(logsTmp)
 		return err
 	}
-	if err := os.Rename(logsTmp, s.logPath); err != nil {
-		os.Remove(logsTmp)
+	if err := os.Rename(claimsTmp, s.path); err != nil {
+		os.Remove(claimsTmp)
 		return err
 	}
 
