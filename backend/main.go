@@ -4,17 +4,26 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
 const listenAddr = "127.0.0.1:18176"
+
+const (
+	ActionCreate        = "create"
+	ActionResolve       = "resolve"
+	ActionArchive       = "archive"
+	ActionBatchArchive  = "batch_archive"
+)
 
 var (
 	validEventTypes = map[string]bool{
@@ -24,9 +33,19 @@ var (
 		"shortage":       true,
 	}
 	validStatuses = map[string]bool{
+		"pending":               true,
+		"approved":              true,
+		"rejected":              true,
+		"more_info":             true,
+		"pending_second_review": true,
+		"archived":              true,
+	}
+	terminalStatuses = map[string]bool{
+		"approved": true,
+		"rejected": true,
+	}
+	pendingStatuses = map[string]bool{
 		"pending":   true,
-		"approved":  true,
-		"rejected":  true,
 		"more_info": true,
 	}
 )
@@ -45,6 +64,17 @@ type Claim struct {
 	HandlerNote        string  `json:"handlerNote"`
 	CreatedAt          string  `json:"createdAt"`
 	UpdatedAt          string  `json:"updatedAt"`
+	ArchivedAt         string  `json:"archivedAt,omitempty"`
+	ArchiveNote        string  `json:"archiveNote,omitempty"`
+}
+
+type OperationLog struct {
+	ID        string `json:"id"`
+	ClaimID   string `json:"claimId"`
+	Action    string `json:"action"`
+	Operator  string `json:"operator"`
+	Remark    string `json:"remark"`
+	CreatedAt string `json:"createdAt"`
 }
 
 type createClaimRequest struct {
@@ -63,10 +93,26 @@ type resolveClaimRequest struct {
 	HandlerNote    string  `json:"handlerNote"`
 }
 
+type archiveClaimRequest struct {
+	ArchiveNote string `json:"archiveNote"`
+}
+
+type batchArchiveRequest struct {
+	IdleDays    int    `json:"idleDays"`
+	ArchiveNote string `json:"archiveNote"`
+}
+
+type batchArchiveResponse struct {
+	ArchivedCount int      `json:"archivedCount"`
+	SkippedIds    []string `json:"skippedIds,omitempty"`
+}
+
 type claimStore struct {
 	mu     sync.RWMutex
 	path   string
+	logPath string
 	claims []Claim
+	logs   []OperationLog
 }
 
 func main() {
@@ -75,14 +121,19 @@ func main() {
 		log.Fatal(err)
 	}
 	baseDir := filepath.Dir(exePath)
-	store, err := newClaimStore(filepath.Join(baseDir, "data", "claims.json"))
+	store, err := newClaimStore(
+		filepath.Join(baseDir, "data", "claims.json"),
+		filepath.Join(baseDir, "data", "logs.json"),
+	)
 	if err != nil {
 		log.Fatal(err)
 	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/claims", store.claimsHandler)
-	mux.HandleFunc("/api/claims/", store.claimHandler)
+	mux.HandleFunc("/api/claims/batch-archive", store.batchArchiveHandler)
+	mux.HandleFunc("/api/claims/", store.claimDetailHandler)
+	mux.HandleFunc("/api/stats", store.statsHandler)
 
 	frontendDir := filepath.Clean(filepath.Join(baseDir, "..", "frontend"))
 	mux.Handle("/", http.FileServer(http.Dir(frontendDir)))
@@ -91,33 +142,115 @@ func main() {
 	log.Fatal(http.ListenAndServe(listenAddr, loggingMiddleware(mux)))
 }
 
-func newClaimStore(path string) (*claimStore, error) {
-	store := &claimStore{path: path}
+func newClaimStore(path string, logPath string) (*claimStore, error) {
+	store := &claimStore{path: path, logPath: logPath}
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return nil, err
 	}
 	content, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		store.claims = seedClaims()
-		if err := store.saveLocked(); err != nil {
+		if err := store.saveClaimsLocked(); err != nil {
 			return nil, err
 		}
-		return store, nil
-	}
-	if err != nil {
+	} else if err != nil {
 		return nil, err
+	} else {
+		if len(strings.TrimSpace(string(content))) == 0 {
+			store.claims = seedClaims()
+			if err := store.saveClaimsLocked(); err != nil {
+				return nil, err
+			}
+		} else if err := json.Unmarshal(content, &store.claims); err != nil {
+			return nil, fmt.Errorf("read claims data: %w", err)
+		}
 	}
-	if len(strings.TrimSpace(string(content))) == 0 {
-		store.claims = seedClaims()
-		if err := store.saveLocked(); err != nil {
+
+	logContent, err := os.ReadFile(logPath)
+	if errors.Is(err, os.ErrNotExist) {
+		store.logs = seedLogs(store.claims)
+		if err := store.saveLogsLocked(); err != nil {
 			return nil, err
 		}
-		return store, nil
+	} else if err != nil {
+		return nil, err
+	} else {
+		if len(strings.TrimSpace(string(logContent))) == 0 {
+			store.logs = seedLogs(store.claims)
+			if err := store.saveLogsLocked(); err != nil {
+				return nil, err
+			}
+		} else if err := json.Unmarshal(logContent, &store.logs); err != nil {
+			return nil, fmt.Errorf("read logs data: %w", err)
+		}
 	}
-	if err := json.Unmarshal(content, &store.claims); err != nil {
-		return nil, fmt.Errorf("read claims data: %w", err)
-	}
+
 	return store, nil
+}
+
+func seedLogs(claims []Claim) []OperationLog {
+	var logs []OperationLog
+	seq := 1
+	for _, c := range claims {
+		now := c.CreatedAt
+		logs = append(logs, OperationLog{
+			ID:        nextLogID(now, seq),
+			ClaimID:   c.ID,
+			Action:    ActionCreate,
+			Operator:  "system",
+			Remark:    "初始化数据",
+			CreatedAt: now,
+		})
+		seq++
+		if c.Status != "pending" {
+			logs = append(logs, OperationLog{
+				ID:        nextLogID(now, seq),
+				ClaimID:   c.ID,
+				Action:    ActionResolve,
+				Operator:  "system",
+				Remark:    fmt.Sprintf("状态变更为 %s", c.Status),
+				CreatedAt: now,
+			})
+			seq++
+		}
+	}
+	return logs
+}
+
+func (s *claimStore) statsHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	activeClaims := make([]Claim, 0, len(s.claims))
+	for _, c := range s.claims {
+		if c.Status != "archived" {
+			activeClaims = append(activeClaims, c)
+		}
+	}
+
+	totalCount := len(activeClaims)
+	pendingCount := 0
+	approvedAmount := 0.0
+	for _, c := range activeClaims {
+		if c.Status == "pending" || c.Status == "more_info" || c.Status == "pending_second_review" {
+			pendingCount++
+		}
+		if c.Status == "approved" {
+			approvedAmount += c.ApprovedAmount
+		}
+	}
+
+	stats := map[string]interface{}{
+		"totalCount":     totalCount,
+		"pendingCount":   pendingCount,
+		"approvedAmount": approvedAmount,
+		"archivedCount":  len(s.claims) - totalCount,
+	}
+	writeJSON(w, http.StatusOK, stats)
 }
 
 func (s *claimStore) claimsHandler(w http.ResponseWriter, r *http.Request) {
@@ -131,23 +264,62 @@ func (s *claimStore) claimsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *claimStore) claimHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPatch {
+func (s *claimStore) batchArchiveHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	id := strings.TrimPrefix(r.URL.Path, "/api/claims/")
-	id = strings.TrimSpace(id)
-	if id == "" || strings.Contains(id, "/") {
+	s.batchArchiveClaims(w, r)
+}
+
+func (s *claimStore) claimDetailHandler(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/api/claims/")
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	if len(parts) == 0 || parts[0] == "" {
 		writeError(w, http.StatusNotFound, "claim not found")
 		return
 	}
-	s.resolveClaim(w, r, id)
+	id := parts[0]
+	if len(parts) == 1 {
+		if r.Method == http.MethodPatch {
+			s.resolveClaim(w, r, id)
+			return
+		}
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if len(parts) == 2 {
+		switch parts[1] {
+		case "archive":
+			if r.Method == http.MethodPost {
+				s.archiveClaim(w, r, id)
+				return
+			}
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		case "logs":
+			if r.Method == http.MethodGet {
+				s.listClaimLogs(w, r, id)
+				return
+			}
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+	}
+	writeError(w, http.StatusNotFound, "not found")
 }
 
 func (s *claimStore) listClaims(w http.ResponseWriter, r *http.Request) {
 	status := strings.TrimSpace(r.URL.Query().Get("status"))
 	eventType := strings.TrimSpace(r.URL.Query().Get("eventType"))
+	archivedParam := strings.TrimSpace(r.URL.Query().Get("archived"))
+	includeArchived := false
+	if archivedParam != "" {
+		v, err := strconv.ParseBool(archivedParam)
+		if err == nil {
+			includeArchived = v
+		}
+	}
 	if status != "" && !validStatuses[status] {
 		writeError(w, http.StatusBadRequest, "invalid status")
 		return
@@ -162,6 +334,10 @@ func (s *claimStore) listClaims(w http.ResponseWriter, r *http.Request) {
 
 	var result []Claim
 	for _, claim := range s.claims {
+		skipArchived := !includeArchived && status != "archived"
+		if skipArchived && claim.Status == "archived" {
+			continue
+		}
 		if status != "" && claim.Status != status {
 			continue
 		}
@@ -218,7 +394,8 @@ func (s *claimStore) createClaim(w http.ResponseWriter, r *http.Request) {
 		UpdatedAt:          now,
 	}
 	s.claims = append(s.claims, claim)
-	if err := s.saveLocked(); err != nil {
+	s.appendLogLocked(claim.ID, ActionCreate, "admin", "创建赔付申请", now)
+	if err := s.saveClaimsLocked(); err != nil {
 		writeError(w, http.StatusInternalServerError, "save claim failed")
 		return
 	}
@@ -241,15 +418,26 @@ func (s *claimStore) resolveClaim(w http.ResponseWriter, r *http.Request, id str
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	now := time.Now().Format(time.RFC3339)
 	for i := range s.claims {
 		if s.claims[i].ID != id {
 			continue
 		}
+		if s.claims[i].Status == "archived" {
+			writeError(w, http.StatusBadRequest, "已归档申请不可再处理")
+			return
+		}
+		oldStatus := s.claims[i].Status
 		s.claims[i].Status = req.Status
 		s.claims[i].ApprovedAmount = req.ApprovedAmount
 		s.claims[i].HandlerNote = req.HandlerNote
-		s.claims[i].UpdatedAt = time.Now().Format(time.RFC3339)
-		if err := s.saveLocked(); err != nil {
+		s.claims[i].UpdatedAt = now
+		remark := fmt.Sprintf("状态变更: %s -> %s", oldStatus, req.Status)
+		if req.HandlerNote != "" {
+			remark += fmt.Sprintf("; 处理说明: %s", req.HandlerNote)
+		}
+		s.appendLogLocked(id, ActionResolve, "admin", remark, now)
+		if err := s.saveClaimsLocked(); err != nil {
 			writeError(w, http.StatusInternalServerError, "save claim failed")
 			return
 		}
@@ -257,6 +445,160 @@ func (s *claimStore) resolveClaim(w http.ResponseWriter, r *http.Request, id str
 		return
 	}
 	writeError(w, http.StatusNotFound, "claim not found")
+}
+
+func (s *claimStore) archiveClaim(w http.ResponseWriter, r *http.Request, id string) {
+	var req archiveClaimRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if !errors.Is(err, io.EOF) {
+			writeError(w, http.StatusBadRequest, "invalid json body")
+			return
+		}
+	}
+	req.ArchiveNote = strings.TrimSpace(req.ArchiveNote)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	now := time.Now().Format(time.RFC3339)
+	for i := range s.claims {
+		if s.claims[i].ID != id {
+			continue
+		}
+		if s.claims[i].Status == "archived" {
+			writeError(w, http.StatusBadRequest, "申请已归档，不可重复操作")
+			return
+		}
+		if s.claims[i].Status == "pending_second_review" {
+			writeError(w, http.StatusBadRequest, "申请处于待二审状态，请先取消二审后再归档")
+			return
+		}
+		if !terminalStatuses[s.claims[i].Status] {
+			writeError(w, http.StatusBadRequest, "仅终态申请（已通过/已驳回）可手动归档")
+			return
+		}
+		oldStatus := s.claims[i].Status
+		s.claims[i].Status = "archived"
+		s.claims[i].ArchivedAt = now
+		s.claims[i].ArchiveNote = req.ArchiveNote
+		s.claims[i].UpdatedAt = now
+		remark := fmt.Sprintf("状态变更: %s -> archived", oldStatus)
+		if req.ArchiveNote != "" {
+			remark += fmt.Sprintf("; 归档备注: %s", req.ArchiveNote)
+		}
+		s.appendLogLocked(id, ActionArchive, "admin", remark, now)
+		if err := s.saveClaimsLocked(); err != nil {
+			writeError(w, http.StatusInternalServerError, "save claim failed")
+			return
+		}
+		writeJSON(w, http.StatusOK, s.claims[i])
+		return
+	}
+	writeError(w, http.StatusNotFound, "claim not found")
+}
+
+func (s *claimStore) batchArchiveClaims(w http.ResponseWriter, r *http.Request) {
+	var req batchArchiveRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	if req.IdleDays <= 0 {
+		writeError(w, http.StatusBadRequest, "idleDays 必须大于 0")
+		return
+	}
+	req.ArchiveNote = strings.TrimSpace(req.ArchiveNote)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	now := time.Now()
+	nowStr := now.Format(time.RFC3339)
+	cutoff := now.Add(-time.Duration(req.IdleDays) * 24 * time.Hour)
+
+	archivedCount := 0
+	var skippedIds []string
+
+	for i := range s.claims {
+		c := &s.claims[i]
+		if c.Status == "archived" {
+			continue
+		}
+		if !pendingStatuses[c.Status] {
+			continue
+		}
+		updatedAt, err := time.Parse(time.RFC3339, c.UpdatedAt)
+		if err != nil {
+			skippedIds = append(skippedIds, c.ID)
+			continue
+		}
+		if updatedAt.After(cutoff) {
+			continue
+		}
+		oldStatus := c.Status
+		c.Status = "archived"
+		c.ArchivedAt = nowStr
+		c.ArchiveNote = req.ArchiveNote
+		c.UpdatedAt = nowStr
+		remark := fmt.Sprintf("批量归档(超过 %d 天无操作): %s -> archived", req.IdleDays, oldStatus)
+		if req.ArchiveNote != "" {
+			remark += fmt.Sprintf("; 归档备注: %s", req.ArchiveNote)
+		}
+		s.appendLogLocked(c.ID, ActionBatchArchive, "admin", remark, nowStr)
+		archivedCount++
+	}
+
+	if archivedCount > 0 {
+		if err := s.saveClaimsLocked(); err != nil {
+			writeError(w, http.StatusInternalServerError, "save claim failed")
+			return
+		}
+	}
+
+	writeJSON(w, http.StatusOK, batchArchiveResponse{
+		ArchivedCount: archivedCount,
+		SkippedIds:    skippedIds,
+	})
+}
+
+func (s *claimStore) listClaimLogs(w http.ResponseWriter, r *http.Request, id string) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	found := false
+	for _, c := range s.claims {
+		if c.ID == id {
+			found = true
+			break
+		}
+	}
+	if !found {
+		writeError(w, http.StatusNotFound, "claim not found")
+		return
+	}
+
+	var result []OperationLog
+	for _, l := range s.logs {
+		if l.ClaimID == id {
+			result = append(result, l)
+		}
+	}
+	sort.Slice(result, func(i, j int) bool {
+		return result[i].CreatedAt > result[j].CreatedAt
+	})
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *claimStore) appendLogLocked(claimID string, action string, operator string, remark string, createdAt string) {
+	s.logs = append(s.logs, OperationLog{
+		ID:        nextLogID(createdAt, len(s.logs)+1),
+		ClaimID:   claimID,
+		Action:    action,
+		Operator:  operator,
+		Remark:    remark,
+		CreatedAt: createdAt,
+	})
+	_ = s.saveLogsLocked()
 }
 
 func validateCreateRequest(req createClaimRequest) error {
@@ -285,7 +627,7 @@ func validateCreateRequest(req createClaimRequest) error {
 }
 
 func validateResolveRequest(req resolveClaimRequest) error {
-	if !validStatuses[req.Status] || req.Status == "pending" {
+	if !validStatuses[req.Status] || req.Status == "pending" || req.Status == "archived" || req.Status == "pending_second_review" {
 		return errors.New("status must be approved, rejected, or more_info")
 	}
 	if req.HandlerNote == "" || len(req.HandlerNote) > 300 {
@@ -303,12 +645,20 @@ func validateResolveRequest(req resolveClaimRequest) error {
 	return nil
 }
 
-func (s *claimStore) saveLocked() error {
+func (s *claimStore) saveClaimsLocked() error {
 	content, err := json.MarshalIndent(s.claims, "", "  ")
 	if err != nil {
 		return err
 	}
 	return os.WriteFile(s.path, content, 0644)
+}
+
+func (s *claimStore) saveLogsLocked() error {
+	content, err := json.MarshalIndent(s.logs, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(s.logPath, content, 0644)
 }
 
 func seedClaims() []Claim {
@@ -338,6 +688,14 @@ func nextClaimID(now string, seq int) string {
 		parsed = time.Now()
 	}
 	return fmt.Sprintf("CLM-%s-%04d", parsed.Format("20060102"), seq)
+}
+
+func nextLogID(now string, seq int) string {
+	parsed, err := time.Parse(time.RFC3339, now)
+	if err != nil {
+		parsed = time.Now()
+	}
+	return fmt.Sprintf("LOG-%s-%06d", parsed.Format("20060102"), seq)
 }
 
 func normalizeKey(value string) string {

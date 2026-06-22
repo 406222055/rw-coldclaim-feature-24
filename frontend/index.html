@@ -27,6 +27,10 @@
               <span id="approvedAmount">0</span>
               <small>已赔付</small>
             </div>
+            <div>
+              <span id="archivedCount">0</span>
+              <small>已归档</small>
+            </div>
           </div>
         </header>
 
@@ -73,6 +77,25 @@
               <button class="primary-action" type="submit">提交赔付申请</button>
               <p id="formMessage" class="message" role="status"></p>
             </form>
+
+            <div class="batch-archive-section">
+              <div class="batch-archive-head">
+                <h3>批量归档</h3>
+                <span class="badge badge-muted">管理员</span>
+              </div>
+              <form id="batchArchiveForm" class="batch-archive-form">
+                <label>
+                  <span>无操作天数</span>
+                  <input name="idleDays" type="number" min="1" max="3650" value="30" required>
+                </label>
+                <label class="full">
+                  <span>归档备注（可选）</span>
+                  <input name="archiveNote" maxlength="300" placeholder="例行月度归档">
+                </label>
+                <button class="secondary-action" type="submit">执行批量归档</button>
+                <p id="batchArchiveMessage" class="message" role="status"></p>
+              </form>
+            </div>
           </section>
 
           <section class="panel list-panel" aria-labelledby="listTitle">
@@ -83,11 +106,13 @@
               </div>
               <div class="filters">
                 <select id="statusFilter" aria-label="状态筛选">
-                  <option value="">全部状态</option>
+                  <option value="">全部状态（不含归档）</option>
                   <option value="pending">待处理</option>
+                  <option value="pending_second_review">待二审</option>
                   <option value="approved">已通过</option>
                   <option value="rejected">已驳回</option>
                   <option value="more_info">补充资料</option>
+                  <option value="archived">已归档</option>
                 </select>
                 <select id="eventFilter" aria-label="异常类型筛选">
                   <option value="">全部类型</option>
@@ -121,16 +146,27 @@
         </div>
         <p class="description"></p>
         <div class="details"></div>
-        <form class="resolve-form">
-          <select name="status" aria-label="处理结果">
-            <option value="approved">通过赔付</option>
-            <option value="rejected">驳回申请</option>
-            <option value="more_info">补充资料</option>
-          </select>
-          <input name="approvedAmount" type="number" min="0" max="100000" step="0.01" placeholder="赔付金额">
-          <input name="handlerNote" maxlength="300" placeholder="处理说明" required>
-          <button type="submit">保存处理</button>
-        </form>
+        <div class="action-bar">
+          <form class="resolve-form">
+            <select name="status" aria-label="处理结果">
+              <option value="approved">通过赔付</option>
+              <option value="rejected">驳回申请</option>
+              <option value="more_info">补充资料</option>
+            </select>
+            <input name="approvedAmount" type="number" min="0" max="100000" step="0.01" placeholder="赔付金额">
+            <input name="handlerNote" maxlength="300" placeholder="处理说明" required>
+            <button type="submit">保存处理</button>
+          </form>
+          <button class="archive-btn" type="button" title="仅终态（已通过/已驳回）可手动归档">归档</button>
+        </div>
+        <div class="log-section">
+          <div class="log-toggle">
+            <span class="log-toggle-icon">▸</span>
+            <span class="log-toggle-label">操作记录</span>
+            <span class="log-count"></span>
+          </div>
+          <div class="log-list" hidden></div>
+        </div>
       </article>
     </template>
 

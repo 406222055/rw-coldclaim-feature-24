@@ -1,0 +1,26 @@
+[
+  {
+    "id": "LOG-20260622-000001",
+    "claimId": "CLM-20260622-0001",
+    "action": "create",
+    "operator": "system",
+    "remark": "初始化数据",
+    "createdAt": "2026-06-22T09:52:26+08:00"
+  },
+  {
+    "id": "LOG-20260622-000002",
+    "claimId": "CLM-20260622-0001",
+    "action": "resolve",
+    "operator": "admin",
+    "remark": "状态变更: pending -\u003e approved; 处理说明: ????,??????",
+    "createdAt": "2026-06-22T11:57:10+08:00"
+  },
+  {
+    "id": "LOG-20260622-000003",
+    "claimId": "CLM-20260622-0001",
+    "action": "archive",
+    "operator": "admin",
+    "remark": "状态变更: approved -\u003e archived; 归档备注: ??????????",
+    "createdAt": "2026-06-22T11:58:09+08:00"
+  }
+]
