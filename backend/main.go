@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const listenAddr = "127.0.0.1:18176"
+const listenAddr = "127.0.0.1:18177"
 
 const (
 	ActionCreate        = "create"
@@ -681,12 +681,36 @@ func (s *claimStore) appendLogLocked(claimID string, action string, operator str
 }
 
 func (s *claimStore) saveAllLocked() error {
-	if err := s.saveClaimsLocked(); err != nil {
+	claimsContent, err := json.MarshalIndent(s.claims, "", "  ")
+	if err != nil {
 		return err
 	}
-	if err := s.saveLogsLocked(); err != nil {
+	logsContent, err := json.MarshalIndent(s.logs, "", "  ")
+	if err != nil {
 		return err
 	}
+
+	claimsTmp := s.path + ".tmp"
+	logsTmp := s.logPath + ".tmp"
+
+	if err := os.WriteFile(claimsTmp, claimsContent, 0644); err != nil {
+		return err
+	}
+	if err := os.WriteFile(logsTmp, logsContent, 0644); err != nil {
+		os.Remove(claimsTmp)
+		return err
+	}
+
+	if err := os.Rename(claimsTmp, s.path); err != nil {
+		os.Remove(claimsTmp)
+		os.Remove(logsTmp)
+		return err
+	}
+	if err := os.Rename(logsTmp, s.logPath); err != nil {
+		os.Remove(logsTmp)
+		return err
+	}
+
 	return nil
 }
 
@@ -739,7 +763,11 @@ func (s *claimStore) saveClaimsLocked() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(s.path, content, 0644)
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, content, 0644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.path)
 }
 
 func (s *claimStore) saveLogsLocked() error {
@@ -747,7 +775,11 @@ func (s *claimStore) saveLogsLocked() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(s.logPath, content, 0644)
+	tmp := s.logPath + ".tmp"
+	if err := os.WriteFile(tmp, content, 0644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.logPath)
 }
 
 func seedClaims() []Claim {

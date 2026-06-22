@@ -11,12 +11,12 @@
     "status": "pending",
     "approvedAmount": 0,
     "handlerNote": "",
-    "createdAt": "2026-06-22T11:50:18+08:00",
-    "updatedAt": "2026-06-22T11:50:18+08:00"
+    "createdAt": "2026-06-22T12:02:21+08:00",
+    "updatedAt": "2026-06-22T12:02:21+08:00"
   },
   {
     "id": "CLM-20260622-0002",
-    "shipmentNo": "SHIP-AT-001",
+    "shipmentNo": "SHIP-ATOM-001",
     "storeName": "店A",
     "contactName": "张三",
     "eventType": "temperature",
@@ -26,14 +26,14 @@
     "status": "archived",
     "approvedAmount": 1000,
     "handlerNote": "通过",
-    "createdAt": "2026-06-22T13:50:30+08:00",
-    "updatedAt": "2026-06-22T13:50:30+08:00",
-    "archivedAt": "2026-06-22T13:50:30+08:00",
+    "createdAt": "2026-06-22T14:02:31+08:00",
+    "updatedAt": "2026-06-22T14:02:31+08:00",
+    "archivedAt": "2026-06-22T14:02:31+08:00",
     "archiveNote": "手动归档测试"
   },
   {
     "id": "CLM-20260622-0003",
-    "shipmentNo": "SHIP-AT-002",
+    "shipmentNo": "SHIP-ATOM-002",
     "storeName": "店B",
     "contactName": "李四",
     "eventType": "temperature",
@@ -43,12 +43,12 @@
     "status": "pending",
     "approvedAmount": 0,
     "handlerNote": "",
-    "createdAt": "2026-06-22T13:50:30+08:00",
-    "updatedAt": "2026-06-22T13:50:30+08:00"
+    "createdAt": "2026-06-22T14:02:31+08:00",
+    "updatedAt": "2026-06-22T14:02:31+08:00"
   },
   {
     "id": "CLM-20260622-0004",
-    "shipmentNo": "SHIP-AT-003",
+    "shipmentNo": "SHIP-ATOM-003",
     "storeName": "店C",
     "contactName": "王五",
     "eventType": "temperature",
@@ -57,8 +57,8 @@
     "description": "冷链超温 12 小时待二审 cccccccccccccccccc",
     "status": "rejected",
     "approvedAmount": 0,
-    "handlerNote": "取消二审，驳回",
-    "createdAt": "2026-06-22T13:50:30+08:00",
-    "updatedAt": "2026-06-22T13:50:30+08:00"
+    "handlerNote": "取消二审驳回",
+    "createdAt": "2026-06-22T14:02:31+08:00",
+    "updatedAt": "2026-06-22T14:02:31+08:00"
   }
 ]

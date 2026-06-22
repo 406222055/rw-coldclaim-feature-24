@@ -5,7 +5,7 @@
     "action": "create",
     "operator": "system",
     "remark": "初始化数据",
-    "createdAt": "2026-06-22T11:50:18+08:00"
+    "createdAt": "2026-06-22T12:02:21+08:00"
   },
   {
     "id": "LOG-20260622-000002",
@@ -13,7 +13,7 @@
     "action": "create",
     "operator": "admin",
     "remark": "创建赔付申请",
-    "createdAt": "2026-06-22T13:50:30+08:00"
+    "createdAt": "2026-06-22T14:02:31+08:00"
   },
   {
     "id": "LOG-20260622-000003",
@@ -21,7 +21,7 @@
     "action": "create",
     "operator": "admin",
     "remark": "创建赔付申请",
-    "createdAt": "2026-06-22T13:50:30+08:00"
+    "createdAt": "2026-06-22T14:02:31+08:00"
   },
   {
     "id": "LOG-20260622-000004",
@@ -29,7 +29,7 @@
     "action": "create",
     "operator": "admin",
     "remark": "创建赔付申请",
-    "createdAt": "2026-06-22T13:50:30+08:00"
+    "createdAt": "2026-06-22T14:02:31+08:00"
   },
   {
     "id": "LOG-20260622-000005",
@@ -37,7 +37,7 @@
     "action": "resolve",
     "operator": "admin",
     "remark": "状态变更: pending -\u003e approved; 处理说明: 通过",
-    "createdAt": "2026-06-22T13:50:30+08:00"
+    "createdAt": "2026-06-22T14:02:31+08:00"
   },
   {
     "id": "LOG-20260622-000006",
@@ -45,15 +45,15 @@
     "action": "resolve",
     "operator": "admin",
     "remark": "状态变更: pending -\u003e pending_second_review; 处理说明: 二审",
-    "createdAt": "2026-06-22T13:50:30+08:00"
+    "createdAt": "2026-06-22T14:02:31+08:00"
   },
   {
     "id": "LOG-20260622-000007",
     "claimId": "CLM-20260622-0004",
     "action": "resolve",
     "operator": "admin",
-    "remark": "状态变更: pending_second_review -\u003e rejected; 处理说明: 取消二审，驳回",
-    "createdAt": "2026-06-22T13:50:30+08:00"
+    "remark": "状态变更: pending_second_review -\u003e rejected; 处理说明: 取消二审驳回",
+    "createdAt": "2026-06-22T14:02:31+08:00"
   },
   {
     "id": "LOG-20260622-000008",
@@ -61,6 +61,6 @@
     "action": "archive",
     "operator": "admin",
     "remark": "状态变更: approved -\u003e archived; 归档备注: 手动归档测试",
-    "createdAt": "2026-06-22T13:50:30+08:00"
+    "createdAt": "2026-06-22T14:02:31+08:00"
   }
 ]
