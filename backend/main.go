@@ -392,6 +392,8 @@ func (s *claimStore) createClaim(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	now := time.Now().Format(time.RFC3339)
+	oldClaimsLen := len(s.claims)
+	oldLogsLen := len(s.logs)
 	claim := Claim{
 		ID:                 nextClaimID(now, len(s.claims)+1),
 		ShipmentNo:         req.ShipmentNo,
@@ -410,7 +412,9 @@ func (s *claimStore) createClaim(w http.ResponseWriter, r *http.Request) {
 	s.claims = append(s.claims, claim)
 	s.appendLogLocked(claim.ID, ActionCreate, "admin", "创建赔付申请", now)
 	if err := s.saveAllLocked(); err != nil {
-		writeError(w, http.StatusInternalServerError, "save claim failed")
+		s.claims = s.claims[:oldClaimsLen]
+		s.logs = s.logs[:oldLogsLen]
+		writeError(w, http.StatusInternalServerError, "创建失败，数据已回滚，请重试")
 		return
 	}
 	writeJSON(w, http.StatusCreated, claim)
@@ -442,6 +446,8 @@ func (s *claimStore) resolveClaim(w http.ResponseWriter, r *http.Request, id str
 			return
 		}
 		oldStatus := s.claims[i].Status
+		oldClaim := s.claims[i]
+		oldLogsLen := len(s.logs)
 		s.claims[i].Status = req.Status
 		s.claims[i].ApprovedAmount = req.ApprovedAmount
 		s.claims[i].HandlerNote = req.HandlerNote
@@ -452,7 +458,9 @@ func (s *claimStore) resolveClaim(w http.ResponseWriter, r *http.Request, id str
 		}
 		s.appendLogLocked(id, ActionResolve, "admin", remark, now)
 		if err := s.saveAllLocked(); err != nil {
-			writeError(w, http.StatusInternalServerError, "save claim failed")
+			s.claims[i] = oldClaim
+			s.logs = s.logs[:oldLogsLen]
+			writeError(w, http.StatusInternalServerError, "处理失败，数据已回滚，请重试")
 			return
 		}
 		writeJSON(w, http.StatusOK, s.claims[i])
@@ -492,6 +500,8 @@ func (s *claimStore) archiveClaim(w http.ResponseWriter, r *http.Request, id str
 			return
 		}
 		oldStatus := s.claims[i].Status
+		oldClaim := s.claims[i]
+		oldLogsLen := len(s.logs)
 		s.claims[i].Status = "archived"
 		s.claims[i].ArchivedAt = now
 		s.claims[i].ArchiveNote = req.ArchiveNote
@@ -502,7 +512,9 @@ func (s *claimStore) archiveClaim(w http.ResponseWriter, r *http.Request, id str
 		}
 		s.appendLogLocked(id, ActionArchive, "admin", remark, now)
 		if err := s.saveAllLocked(); err != nil {
-			writeError(w, http.StatusInternalServerError, "save claim failed")
+			s.claims[i] = oldClaim
+			s.logs = s.logs[:oldLogsLen]
+			writeError(w, http.StatusInternalServerError, "归档失败，数据已回滚，请重试")
 			return
 		}
 		writeJSON(w, http.StatusOK, s.claims[i])
@@ -530,17 +542,35 @@ func (s *claimStore) batchArchiveClaims(w http.ResponseWriter, r *http.Request) 
 	nowStr := now.Format(time.RFC3339)
 	cutoff := now.Add(-time.Duration(req.IdleDays) * 24 * time.Hour)
 
-	archivedCount := 0
-	var skippedIds []string
+	// --- Stage 1: 预扫描 ---
+	// 发现任何 pending_second_review → 整体拒绝本次操作，不进行任何归档
 	var secondReviewIds []string
+	for _, c := range s.claims {
+		if c.Status == "pending_second_review" {
+			secondReviewIds = append(secondReviewIds, c.ID)
+		}
+	}
+	if len(secondReviewIds) > 0 {
+		msg := fmt.Sprintf(
+			"批量归档已取消：检测到 %d 条申请处于待二审状态，请先取消二审后再归档。待二审 ID：%s",
+			len(secondReviewIds),
+			strings.Join(secondReviewIds, ", "),
+		)
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+
+	// --- Stage 2: 收集符合归档条件的目标 ---
+	type target struct {
+		idx      int
+		oldClaim Claim
+	}
+	var targets []target
+	var skippedIds []string
 
 	for i := range s.claims {
 		c := &s.claims[i]
 		if c.Status == "archived" {
-			continue
-		}
-		if c.Status == "pending_second_review" {
-			secondReviewIds = append(secondReviewIds, c.ID)
 			continue
 		}
 		if !pendingStatuses[c.Status] {
@@ -554,6 +584,22 @@ func (s *claimStore) batchArchiveClaims(w http.ResponseWriter, r *http.Request) 
 		if updatedAt.After(cutoff) {
 			continue
 		}
+		targets = append(targets, target{idx: i, oldClaim: *c})
+	}
+
+	archivedCount := len(targets)
+	if archivedCount == 0 && len(skippedIds) == 0 {
+		writeJSON(w, http.StatusOK, batchArchiveResponse{
+			ArchivedCount: 0,
+			Message:       "批量归档完成：未命中符合条件的申请",
+		})
+		return
+	}
+
+	// --- Stage 3: 备份 + 修改内存 ---
+	oldLogsLen := len(s.logs)
+	for _, t := range targets {
+		c := &s.claims[t.idx]
 		oldStatus := c.Status
 		c.Status = "archived"
 		c.ArchivedAt = nowStr
@@ -564,38 +610,34 @@ func (s *claimStore) batchArchiveClaims(w http.ResponseWriter, r *http.Request) 
 			remark += fmt.Sprintf("; 归档备注: %s", req.ArchiveNote)
 		}
 		s.appendLogLocked(c.ID, ActionBatchArchive, "admin", remark, nowStr)
-		archivedCount++
 	}
 
-	if archivedCount > 0 {
-		if err := s.saveAllLocked(); err != nil {
-			writeError(w, http.StatusInternalServerError, "save failed")
-			return
+	// --- Stage 4: 持久化，失败则整体回滚 ---
+	if err := s.saveAllLocked(); err != nil {
+		// 回滚所有 claims
+		for _, t := range targets {
+			s.claims[t.idx] = t.oldClaim
 		}
+		// 回滚 logs
+		s.logs = s.logs[:oldLogsLen]
+		writeError(w, http.StatusInternalServerError, "批量归档失败，数据已全部回滚，请重试")
+		return
 	}
 
+	// --- Stage 5: 成功响应 ---
 	var message string
-	if len(secondReviewIds) > 0 {
-		message = fmt.Sprintf(
-			"批量归档完成：已归档 %d 条，跳过 %d 条，其中 %d 条处于待二审状态，请先取消二审后再归档。待二审 ID：%s",
-			archivedCount,
-			len(skippedIds)+len(secondReviewIds),
-			len(secondReviewIds),
-			strings.Join(secondReviewIds, ", "),
-		)
-	} else if archivedCount > 0 && len(skippedIds) > 0 {
+	if archivedCount > 0 && len(skippedIds) > 0 {
 		message = fmt.Sprintf("批量归档完成：已归档 %d 条，跳过 %d 条（时间解析失败）", archivedCount, len(skippedIds))
 	} else if archivedCount > 0 {
 		message = fmt.Sprintf("批量归档完成：已归档 %d 条", archivedCount)
 	} else {
-		message = "批量归档完成：未命中符合条件的申请"
+		message = fmt.Sprintf("批量归档完成：未命中符合条件的申请，跳过 %d 条（时间解析失败）", len(skippedIds))
 	}
 
 	writeJSON(w, http.StatusOK, batchArchiveResponse{
-		ArchivedCount:   archivedCount,
-		SkippedIds:      skippedIds,
-		SecondReviewIds: secondReviewIds,
-		Message:         message,
+		ArchivedCount: archivedCount,
+		SkippedIds:    skippedIds,
+		Message:       message,
 	})
 }
 
