@@ -107,11 +107,20 @@ batchArchiveForm.addEventListener("submit", async (event) => {
     if (!response.ok) {
       throw new Error(result.error || "批量归档失败");
     }
-    let msg = `批量归档完成，共归档 ${result.archivedCount} 条申请。`;
-    if (result.skippedIds && result.skippedIds.length > 0) {
-      msg += ` 跳过 ${result.skippedIds.length} 条（日期解析失败）。`;
+    let msg;
+    let level = "success";
+    if (result.message) {
+      msg = result.message;
+    } else {
+      msg = `批量归档完成，共归档 ${result.archivedCount} 条申请。`;
+      if (result.skippedIds && result.skippedIds.length > 0) {
+        msg += ` 跳过 ${result.skippedIds.length} 条（日期解析失败）。`;
+      }
     }
-    setBatchArchiveMessage(msg, "success");
+    if (result.secondReviewIds && result.secondReviewIds.length > 0) {
+      level = "warning";
+    }
+    setBatchArchiveMessage(msg, level);
     await refreshAll();
   } catch (error) {
     setBatchArchiveMessage(error.message, "error");

@@ -5,22 +5,62 @@
     "action": "create",
     "operator": "system",
     "remark": "初始化数据",
-    "createdAt": "2026-06-22T09:52:26+08:00"
+    "createdAt": "2026-06-22T10:35:20+08:00"
   },
   {
     "id": "LOG-20260622-000002",
-    "claimId": "CLM-20260622-0001",
-    "action": "resolve",
+    "claimId": "CLM-20260622-0002",
+    "action": "create",
     "operator": "admin",
-    "remark": "状态变更: pending -\u003e approved; 处理说明: ????,??????",
-    "createdAt": "2026-06-22T11:57:10+08:00"
+    "remark": "创建赔付申请",
+    "createdAt": "2026-06-22T12:35:31+08:00"
   },
   {
     "id": "LOG-20260622-000003",
-    "claimId": "CLM-20260622-0001",
+    "claimId": "CLM-20260622-0003",
+    "action": "create",
+    "operator": "admin",
+    "remark": "创建赔付申请",
+    "createdAt": "2026-06-22T12:35:31+08:00"
+  },
+  {
+    "id": "LOG-20260622-000004",
+    "claimId": "CLM-20260622-0004",
+    "action": "create",
+    "operator": "admin",
+    "remark": "创建赔付申请",
+    "createdAt": "2026-06-22T12:35:31+08:00"
+  },
+  {
+    "id": "LOG-20260622-000005",
+    "claimId": "CLM-20260622-0002",
+    "action": "resolve",
+    "operator": "admin",
+    "remark": "状态变更: pending -\u003e approved; 处理说明: 通过",
+    "createdAt": "2026-06-22T12:35:31+08:00"
+  },
+  {
+    "id": "LOG-20260622-000006",
+    "claimId": "CLM-20260622-0003",
+    "action": "resolve",
+    "operator": "admin",
+    "remark": "状态变更: pending -\u003e rejected; 处理说明: 驳回",
+    "createdAt": "2026-06-22T12:35:31+08:00"
+  },
+  {
+    "id": "LOG-20260622-000007",
+    "claimId": "CLM-20260622-0004",
+    "action": "resolve",
+    "operator": "admin",
+    "remark": "状态变更: pending -\u003e pending_second_review; 处理说明: 二审",
+    "createdAt": "2026-06-22T12:35:31+08:00"
+  },
+  {
+    "id": "LOG-20260622-000008",
+    "claimId": "CLM-20260622-0002",
     "action": "archive",
     "operator": "admin",
-    "remark": "状态变更: approved -\u003e archived; 归档备注: ??????????",
-    "createdAt": "2026-06-22T11:58:09+08:00"
+    "remark": "状态变更: approved -\u003e archived; 归档备注: 手动归档清理1",
+    "createdAt": "2026-06-22T12:35:31+08:00"
   }
 ]

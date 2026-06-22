@@ -261,6 +261,10 @@ textarea:focus {
   color: var(--ok);
 }
 
+.message.warning {
+  color: #c27c00;
+}
+
 .batch-archive-section {
   padding: 14px 18px 18px;
   border-top: 1px dashed var(--line);

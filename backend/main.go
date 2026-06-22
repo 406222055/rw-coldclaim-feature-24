@@ -103,8 +103,10 @@ type batchArchiveRequest struct {
 }
 
 type batchArchiveResponse struct {
-	ArchivedCount int      `json:"archivedCount"`
-	SkippedIds    []string `json:"skippedIds,omitempty"`
+	ArchivedCount     int      `json:"archivedCount"`
+	SkippedIds        []string `json:"skippedIds,omitempty"`
+	SecondReviewIds   []string `json:"secondReviewIds,omitempty"`
+	Message           string   `json:"message,omitempty"`
 }
 
 type claimStore struct {
@@ -281,8 +283,20 @@ func (s *claimStore) claimDetailHandler(w http.ResponseWriter, r *http.Request) 
 	}
 	id := parts[0]
 	if len(parts) == 1 {
-		if r.Method == http.MethodPatch {
+		switch r.Method {
+		case http.MethodPatch:
 			s.resolveClaim(w, r, id)
+			return
+		case http.MethodGet:
+			s.mu.RLock()
+			defer s.mu.RUnlock()
+			for _, c := range s.claims {
+				if c.ID == id {
+					writeJSON(w, http.StatusOK, c)
+					return
+				}
+			}
+			writeError(w, http.StatusNotFound, "claim not found")
 			return
 		}
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -395,7 +409,7 @@ func (s *claimStore) createClaim(w http.ResponseWriter, r *http.Request) {
 	}
 	s.claims = append(s.claims, claim)
 	s.appendLogLocked(claim.ID, ActionCreate, "admin", "创建赔付申请", now)
-	if err := s.saveClaimsLocked(); err != nil {
+	if err := s.saveAllLocked(); err != nil {
 		writeError(w, http.StatusInternalServerError, "save claim failed")
 		return
 	}
@@ -437,7 +451,7 @@ func (s *claimStore) resolveClaim(w http.ResponseWriter, r *http.Request, id str
 			remark += fmt.Sprintf("; 处理说明: %s", req.HandlerNote)
 		}
 		s.appendLogLocked(id, ActionResolve, "admin", remark, now)
-		if err := s.saveClaimsLocked(); err != nil {
+		if err := s.saveAllLocked(); err != nil {
 			writeError(w, http.StatusInternalServerError, "save claim failed")
 			return
 		}
@@ -487,7 +501,7 @@ func (s *claimStore) archiveClaim(w http.ResponseWriter, r *http.Request, id str
 			remark += fmt.Sprintf("; 归档备注: %s", req.ArchiveNote)
 		}
 		s.appendLogLocked(id, ActionArchive, "admin", remark, now)
-		if err := s.saveClaimsLocked(); err != nil {
+		if err := s.saveAllLocked(); err != nil {
 			writeError(w, http.StatusInternalServerError, "save claim failed")
 			return
 		}
@@ -518,10 +532,15 @@ func (s *claimStore) batchArchiveClaims(w http.ResponseWriter, r *http.Request) 
 
 	archivedCount := 0
 	var skippedIds []string
+	var secondReviewIds []string
 
 	for i := range s.claims {
 		c := &s.claims[i]
 		if c.Status == "archived" {
+			continue
+		}
+		if c.Status == "pending_second_review" {
+			secondReviewIds = append(secondReviewIds, c.ID)
 			continue
 		}
 		if !pendingStatuses[c.Status] {
@@ -549,15 +568,34 @@ func (s *claimStore) batchArchiveClaims(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if archivedCount > 0 {
-		if err := s.saveClaimsLocked(); err != nil {
-			writeError(w, http.StatusInternalServerError, "save claim failed")
+		if err := s.saveAllLocked(); err != nil {
+			writeError(w, http.StatusInternalServerError, "save failed")
 			return
 		}
 	}
 
+	var message string
+	if len(secondReviewIds) > 0 {
+		message = fmt.Sprintf(
+			"批量归档完成：已归档 %d 条，跳过 %d 条，其中 %d 条处于待二审状态，请先取消二审后再归档。待二审 ID：%s",
+			archivedCount,
+			len(skippedIds)+len(secondReviewIds),
+			len(secondReviewIds),
+			strings.Join(secondReviewIds, ", "),
+		)
+	} else if archivedCount > 0 && len(skippedIds) > 0 {
+		message = fmt.Sprintf("批量归档完成：已归档 %d 条，跳过 %d 条（时间解析失败）", archivedCount, len(skippedIds))
+	} else if archivedCount > 0 {
+		message = fmt.Sprintf("批量归档完成：已归档 %d 条", archivedCount)
+	} else {
+		message = "批量归档完成：未命中符合条件的申请"
+	}
+
 	writeJSON(w, http.StatusOK, batchArchiveResponse{
-		ArchivedCount: archivedCount,
-		SkippedIds:    skippedIds,
+		ArchivedCount:   archivedCount,
+		SkippedIds:      skippedIds,
+		SecondReviewIds: secondReviewIds,
+		Message:         message,
 	})
 }
 
@@ -598,7 +636,16 @@ func (s *claimStore) appendLogLocked(claimID string, action string, operator str
 		Remark:    remark,
 		CreatedAt: createdAt,
 	})
-	_ = s.saveLogsLocked()
+}
+
+func (s *claimStore) saveAllLocked() error {
+	if err := s.saveClaimsLocked(); err != nil {
+		return err
+	}
+	if err := s.saveLogsLocked(); err != nil {
+		return err
+	}
+	return nil
 }
 
 func validateCreateRequest(req createClaimRequest) error {
@@ -627,8 +674,8 @@ func validateCreateRequest(req createClaimRequest) error {
 }
 
 func validateResolveRequest(req resolveClaimRequest) error {
-	if !validStatuses[req.Status] || req.Status == "pending" || req.Status == "archived" || req.Status == "pending_second_review" {
-		return errors.New("status must be approved, rejected, or more_info")
+	if !validStatuses[req.Status] || req.Status == "pending" || req.Status == "archived" {
+		return errors.New("status must be approved, rejected, more_info, or pending_second_review")
 	}
 	if req.HandlerNote == "" || len(req.HandlerNote) > 300 {
 		return errors.New("handler note is required and must be within 300 characters")
